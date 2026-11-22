@@ -154,3 +154,24 @@ python3 scripts/verify.py
 3. **Check-Then-Act:** فحص قيمة ثم تعديلها عمليتان يمكن لخيط آخر التدخل بينهما. استخدم `compute` أو `merge` أو عداداً ذرياً أو قفلاً يحمي العملية كاملة. `ConcurrentHashMap` وحدها لا تجعل تسلسل `get` ثم `put` ذرياً.
 4. **Slowloris:** وصول بايتات متباعدة يمكن أن يبقي كل قراءة ضمن `SO_TIMEOUT` بينما يستغرق الإطار زمناً طويلاً؛ يلزم deadline كلي للطلب.
 5. **لماذا pool؟** يعيد استخدام الخيوط ويحدد عددها ويقلل كلفة إنشائها وتبديلها. يلزم أيضاً التفكير بسعة الطابور والتعامل مع الحمل الزائد في تطبيق إنتاجي.
+
+## Session 04 — Java NIO & Event Loop
+
+أُضيفت لابات مستقلة ببروتوكول **UTF-8 text lines**: السيرفر `NioKvServer` بخيط `main` و`Selector`، عميل تفاعلي، اختبار 50 عميلًا، وتجربة تجميد الحلقة بواسطة `SLOW` و`LatencyProbe`. لا تستخدم `Frame.java` أو عملاء البروتوكول الثنائي أعلاه. أوقف أي سيرفر قديم على 6000 قبل تشغيلها.
+
+- [دليل Session 04](session04-java-nio/README.md)
+- [Lab 01 — NIO KV Server](session04-java-nio/lab01-nio-server/README.md)
+- [Lab 02 — Freeze the Event Loop](session04-java-nio/lab02-freeze-the-loop/README.md)
+- [نتائج التشغيل](session04-java-nio/RESULTS.md)
+
+```bash
+./scripts/build_session04.sh
+java -cp session04-java-nio/lab01-nio-server/build NioKvServer
+# في طرفية ثانية:
+java -cp session04-java-nio/lab01-nio-server/build NioClient
+# بعد إيقاف السيرفر اليدوي، تحقق كامل أو سريع:
+python3 scripts/verify_session04.py
+python3 scripts/verify_session04.py --quick
+```
+
+استخدم JDK 21. البناء القديم `scripts/build.sh` بقي كما هو؛ نتائج واختبارات الجلسات السابقة محفوظة. هذا baseline للابين فقط، والتحدي القادم له commit منفصل على `feat/session04-java-nio`.
