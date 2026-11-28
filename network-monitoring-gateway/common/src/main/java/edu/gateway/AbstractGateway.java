@@ -19,14 +19,18 @@ public abstract class AbstractGateway implements Gateway {
         long now=System.nanoTime();service.tick(now);
         for(Session s:sessions) {
             if(s.deviceId==null && now-s.connectedAt>config.ioMs()*1_000_000) s.requestClose("registration-timeout");
-            if(s.frameStartedAt!=0 && now-s.frameStartedAt>config.ioMs()*1_000_000) { service.protocolError(s,"FRAME_TIMEOUT"); }
+            // Read volatile timestamps once: a concurrent completion resets them to zero.
+            // Testing nonzero then re-reading zero would turn a completed frame into a timeout.
+            long frameStarted=s.frameStartedAt, writeStarted=s.writeStartedAt;
+            if(frameStarted!=0 && now-frameStarted>config.ioMs()*1_000_000) { service.protocolError(s,"FRAME_TIMEOUT"); }
             if((s.closing && now-s.closingAt>config.ioMs()*1_000_000) ||
-                (s.writeStartedAt!=0 && now-s.writeStartedAt>config.ioMs()*1_000_000)) s.closeNow();
+                (writeStarted!=0 && now-writeStarted>config.ioMs()*1_000_000)) s.closeNow();
         }
     }
     protected void received(Session s,java.nio.ByteBuffer bytes) throws java.io.IOException {
         if(!s.decoder.incomplete()) s.frameStartedAt=System.nanoTime();
-        s.decoder.accept(bytes,p->service.receive(s,p));
+        s.decoder.accept(bytes,p->{ s.frameStartedAt=0;service.receive(s,p); });
         if(!s.decoder.incomplete()) s.frameStartedAt=0;
+        else if(s.frameStartedAt==0) s.frameStartedAt=System.nanoTime();
     }
 }

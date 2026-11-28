@@ -40,7 +40,7 @@ public final class NioGateway extends AbstractGateway {
                     try {
                         if(key.isReadable()) c.read();
                         if(key.isValid() && key.isWritable()) c.write();
-                    } catch(IOException e) { c.reason="io-error";c.closeNow(); }
+                    } catch(IOException e) { if(!c.closing) c.reason="io-error";c.closeNow(); }
                 }
             }
         } catch(IOException e) { if(running) System.err.println("event=nio_error detail="+e.getMessage()); }

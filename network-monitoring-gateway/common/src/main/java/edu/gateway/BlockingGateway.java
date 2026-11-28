@@ -58,9 +58,10 @@ public final class BlockingGateway extends AbstractGateway {
                             break;
                         }
                         try { received(this,ByteBuffer.wrap(input,0,n)); }
-                        } catch(SocketTimeoutException e) { /* Preserve decoder; service management mailbox. */ }
+                        catch(IOException e) { service.protocolError(this,"INVALID_FRAME"); }
+                    } catch(SocketTimeoutException e) { /* Preserve decoder; service management mailbox. */ }
                 }
-            } catch(IOException e) { reason="write-error"; }
+            } catch(IOException e) { if(!closing) reason="io-error"; }
             finally { closeNow(); }
         }
         public void closeNow() {
