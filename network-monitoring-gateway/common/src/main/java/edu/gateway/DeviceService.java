@@ -22,11 +22,13 @@ public final class DeviceService {
     private final Map<String,Device> devices=new LinkedHashMap<>();
     private final LinkedHashMap<String,Command> commands=new LinkedHashMap<>();
     private final ArrayDeque<Alert> alerts=new ArrayDeque<>();
+    private final ArrayDeque<Long> ackLatencies=new ArrayDeque<>();
     private final Statistics stats;
     private final Config config;
     public DeviceService(Config config, Statistics stats) { this.config=config;this.stats=stats; }
     public synchronized List<DeviceInfo> devices() { return devices.values().stream().map(Device::view).toList(); }
     public synchronized List<Alert> alerts() { return List.copyOf(alerts); }
+    public synchronized List<Long> drainAckLatencies() { List<Long> result=List.copyOf(ackLatencies);ackLatencies.clear();return result; }
     public synchronized List<Command> commands() { return List.copyOf(commands.values()); }
     public synchronized DeviceInfo device(String id) { Device d=devices.get(id);return d==null?null:d.view(); }
     private static String text(JsonNode n,String field,int max) {
@@ -80,7 +82,13 @@ public final class DeviceService {
                     if (!Set.of("SUCCESS","FAILED").contains(status)) throw new IllegalArgumentException("Invalid ACK status");
                     Command c=commands.get(commandId);
                     if(c==null || !c.deviceId.equals(id) || !c.status.equals("PENDING")) throw new IllegalArgumentException("Unknown or completed command");
+                    if(System.nanoTime()>=c.deadline) {
+                        commands.put(commandId,new Command(c.id,id,c.command,"TIMEOUT","ACK deadline exceeded",c.deadline));
+                        throw new IllegalArgumentException("Late ACK");
+                    }
                     String detail=n.has("detail")?text(n,"detail",2048):"";
+                    if(ackLatencies.size()==10000) ackLatencies.removeFirst();
+                    ackLatencies.addLast(System.nanoTime()-(c.deadline-config.commandMs()*1_000_000));
                     commands.put(commandId,new Command(c.id,id,c.command,status,detail,c.deadline));
                 }
                 case "DISCONNECT" -> s.requestClose("explicit");
@@ -113,7 +121,7 @@ public final class DeviceService {
             String done=commands.values().stream().filter(c->!c.status.equals("PENDING")).map(Command::id).findFirst().orElse(null);
             if(done==null) throw new IllegalArgumentException("Command history full");commands.remove(done);
         }
-        if(commands.values().stream().filter(c->c.status.equals("PENDING")).count()>=256) throw new IllegalArgumentException("Too many pending commands");
+        if(commands.values().stream().filter(c->c.status.equals("PENDING")).count()>=1000) throw new IllegalArgumentException("Too many pending commands");
         String commandId="CMD-"+UUID.randomUUID();
         Command c=new Command(commandId,id,operation,"PENDING","",System.nanoTime()+config.commandMs()*1_000_000);
         commands.put(commandId,c);
