@@ -1,0 +1,34 @@
+Verification date: 2026-11-28 (Asia/Damascus)
+Java: OpenJDK 21.0.12.1+1, Maven 3.10.0
+Command: JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./scripts/build.sh
+Equivalent Maven command: mvn clean verify
+
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.616 s -- in edu.gateway.DeadlineRaceTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.102 s -- in edu.gateway.DeviceServiceTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.028 s -- in edu.gateway.ProtocolTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 22.85 s -- in edu.gateway.ConformanceTest
+[INFO] Tests run: 27, Failures: 0, Errors: 0, Skipped: 0
+[INFO] network-monitoring-gateway ......................... SUCCESS [  0.314 s]
+[INFO] common ............................................. SUCCESS [  4.706 s]
+[INFO] device-simulator ................................... SUCCESS [  0.438 s]
+[INFO] gateway-platform-threads ........................... SUCCESS [  0.258 s]
+[INFO] gateway-virtual-threads ............................ SUCCESS [  0.239 s]
+[INFO] gateway-nio ........................................ SUCCESS [  0.269 s]
+[INFO] performance-tests .................................. SUCCESS [ 24.175 s]
+[INFO] BUILD SUCCESS
+[INFO] Total time:  30.528 s
+[INFO] Finished at: 2026-11-28T15:54:40+03:00
+
+Total JUnit: 35, failures: 0, errors: 0, skipped: 0.
+
+Script smoke command: JAVA_HOME=/usr/lib/jvm/java-21-openjdk python3 scripts/smoke.py
+platform: packaged scripts, simulator, CLI, quit PASS
+virtual: packaged scripts, simulator, CLI, quit PASS
+nio: packaged scripts, simulator, CLI, quit PASS
+All script smoke tests passed.
+
+Benchmark command: ./scripts/benchmark.sh --counts 10,50,100,500 --warmup-seconds 2 --seconds 5
+Benchmark exit status: 0
+12/12 runs captured; all requested devices connected; zero failed connections, unconnected devices, measurement disconnections and protocol errors.
+Raw evidence: docs/benchmark-results.jsonl
