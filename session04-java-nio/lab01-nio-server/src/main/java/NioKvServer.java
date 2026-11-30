@@ -9,23 +9,32 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** One main-thread Reactor; deliberately blocking SLOW is the Lab 02 experiment. */
 public class NioKvServer {
     private static final int BACKLOG = 200;
     private static final int MAX_LINE = 1024; // Bytes, including the terminating LF.
     private static final Map<String, String> store = new HashMap<>();
+    private static final Queue<Runnable> completions = new ConcurrentLinkedQueue<>();
+    private static ExecutorService workers;
 
     private static final class Connection {
         final ByteBuffer input = ByteBuffer.allocate(MAX_LINE);
         ByteBuffer output;
         boolean closing;
+        boolean asyncPending;
     }
 
     public static void main(String[] args) throws IOException {
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 6000;
         try (ServerSocketChannel server = ServerSocketChannel.open();
-             Selector selector = Selector.open()) {
+             Selector selector = Selector.open();
+             ExecutorService executor = Executors.newFixedThreadPool(4)) {
+            workers = executor;
             server.bind(new InetSocketAddress(port), BACKLOG);
             server.configureBlocking(false);
             server.register(selector, SelectionKey.OP_ACCEPT);
@@ -34,6 +43,8 @@ public class NioKvServer {
             try {
                 while (!Thread.currentThread().isInterrupted()) {
                     selector.select();
+                    Runnable completion;
+                    while ((completion = completions.poll()) != null) completion.run();
                     Iterator<SelectionKey> it = selector.selectedKeys().iterator();
                     while (it.hasNext()) {
                         SelectionKey key = it.next();
@@ -53,6 +64,7 @@ public class NioKvServer {
                     }
                 }
             } finally {
+                workers.shutdownNow();
                 for (SelectionKey key : selector.keys()) {
                     if (key.channel() instanceof SocketChannel) closeClient(key);
                 }
@@ -78,6 +90,7 @@ public class NioKvServer {
     private static void handleRead(SelectionKey key) throws IOException {
         SocketChannel client = (SocketChannel) key.channel();
         Connection state = (Connection) key.attachment();
+        if (state.asyncPending || state.output != null) return; // Ignore stale readiness.
         ByteBuffer buffer = state.input;
         int n = client.read(buffer);
         if (n == -1) {
@@ -85,6 +98,12 @@ public class NioKvServer {
             return;
         }
         if (n == 0) return;
+        processInput(key);
+    }
+
+    private static void processInput(SelectionKey key) throws IOException {
+        Connection state = (Connection) key.attachment();
+        ByteBuffer buffer = state.input;
         buffer.flip();
         StringBuilder replies = new StringBuilder();
         int lineStart = buffer.position();
@@ -93,26 +112,82 @@ public class NioKvServer {
                 byte[] bytes = new byte[i - lineStart];
                 buffer.get(lineStart, bytes);
                 String command = new String(bytes, StandardCharsets.UTF_8).trim();
-                if (!command.isEmpty()) replies.append(processCommand(command)).append('\n');
                 lineStart = i + 1;
+                if (command.equals("SLOW_ASYNC") || command.startsWith("SLOW_ASYNC ")) {
+                    String error = startAsync(key, command);
+                    if (error != null) replies.append(error).append('\n');
+                    else break; // Leave later pipelined commands buffered until completion.
+                } else if (!command.isEmpty()) {
+                    replies.append(processCommand(command)).append('\n');
+                }
             }
         }
         buffer.position(lineStart);
         buffer.compact(); // Retain partial bytes, including split UTF-8 sequences.
-        if (!buffer.hasRemaining()) {
+        if (!state.asyncPending && !buffer.hasRemaining()) {
             replies.append("ERROR Line too long\n");
             state.closing = true;
         }
         if (!replies.isEmpty()) {
-            state.output = ByteBuffer.wrap(replies.toString().getBytes(StandardCharsets.UTF_8));
+            appendOutput(state, replies.toString());
             // Pause reads until this batch drains: a slow reader cannot grow an output queue.
             key.interestOps(SelectionKey.OP_WRITE);
             handleWrite(key);
+        } else {
+            key.interestOps(state.asyncPending ? 0 : SelectionKey.OP_READ);
         }
+    }
+
+    private static void appendOutput(Connection state, String reply) {
+        byte[] bytes = reply.getBytes(StandardCharsets.UTF_8);
+        if (state.output == null) {
+            state.output = ByteBuffer.wrap(bytes);
+        } else {
+            ByteBuffer combined = ByteBuffer.allocate(state.output.remaining() + bytes.length);
+            combined.put(state.output).put(bytes).flip();
+            state.output = combined;
+        }
+    }
+
+    private static String startAsync(SelectionKey key, String command) {
+        long ms;
+        try {
+            ms = Long.parseLong(command.substring("SLOW_ASYNC".length()).trim());
+        } catch (NumberFormatException e) {
+            return "ERROR Format: SLOW_ASYNC ms";
+        }
+        if (ms < 0) return "ERROR SLOW_ASYNC duration must be non-negative";
+        Connection state = (Connection) key.attachment();
+        state.asyncPending = true;
+        workers.submit(() -> {
+            try {
+                log("SLOW_ASYNC begin " + ms + " ms");
+                Thread.sleep(ms);
+                completions.add(() -> {
+                    if (!key.isValid()) return; // The connection may have failed meanwhile.
+                    state.asyncPending = false;
+                    appendOutput(state, "OK Slept " + ms + " ms (async)\n");
+                    try {
+                        handleWrite(key);
+                    } catch (IOException e) {
+                        log("Async client error: " + e.getMessage());
+                        closeClient(key);
+                    }
+                });
+                key.selector().wakeup(); // Publish before waking to avoid a lost completion.
+                log("SLOW_ASYNC end " + ms + " ms");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException e) {
+                log("Async worker error: " + e.getMessage());
+            }
+        });
+        return null;
     }
 
     private static void handleWrite(SelectionKey key) throws IOException {
         Connection state = (Connection) key.attachment();
+        if (state.output == null) return; // A completion may have already drained it.
         SocketChannel client = (SocketChannel) key.channel();
         client.write(state.output); // May return zero or consume only part of the buffer.
         if (state.output.hasRemaining()) {
@@ -121,7 +196,8 @@ public class NioKvServer {
         } else {
             state.output = null;
             if (state.closing) closeClient(key);
-            else key.interestOps(SelectionKey.OP_READ); // Never watch OP_WRITE while idle.
+            else if (state.asyncPending) key.interestOps(0);
+            else processInput(key); // Resume buffered commands before reading more bytes.
         }
     }
 
@@ -146,7 +222,7 @@ public class NioKvServer {
             }
             log("SLOW begin " + ms + " ms");
             try {
-                Thread.sleep(ms); // Intentional mistake: do NOT offload before the challenge.
+                Thread.sleep(ms); // Intentionally blocking: preserve the Lab 02 comparison.
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return "ERROR Interrupted";

@@ -39,7 +39,7 @@
 
 الـattachment من النوع `Connection` يحتوي input buffer وoutput buffer وعلامة closing. لأن `SocketChannel.write()` قد يكتب جزءًا فقط، نحتفظ بالباقي ونراقب `OP_WRITE` حتى ينتهي. بعدها نرجع إلى `OP_READ`، ولا نترك `OP_WRITE` فعالًا أثناء الخمول حتى لا يحصل spinning.
 
-نوقف القراءة لهذا العميل أثناء تصريف الرد؛ هذا يبقي output batch محدودًا ولا يسمح بطابور ردود متزايد لعميل لا يقرأ. بقية العملاء تظل قابلة للخدمة. لا توجد worker threads في السيرفر.
+نوقف القراءة لهذا العميل أثناء تصريف الرد؛ هذا يبقي output batch محدودًا ولا يسمح بطابور ردود متزايد لعميل لا يقرأ. بقية العملاء تظل قابلة للخدمة. أُضيف pool من أربعة workers لأمر `SLOW_ASYNC` فقط؛ كل عمليات القنوات والخريطة تبقى على `main`.
 
 ## البروتوكول المستقل
 
@@ -50,6 +50,7 @@ SET name=Ali     -> OK Stored
 GET name         -> OK Ali
 GET missing      -> NOT_FOUND
 SLOW 3000        -> OK Slept 3000 ms
+SLOW_ASYNC 3000  -> OK Slept 3000 ms (async)
 ```
 
 كل أمر ورد ينتهي بـ`\n`. CRLF مقبول، وتُتجاهل الأسطر الفارغة كما في المحاضرة. الأوامر case-sensitive. `SET` يقسم عند أول `=`، ويدعم القيمة الفارغة؛ تُرفض المفاتيح الفارغة أو المؤلفة من whitespace. `SLOW` يقبل `long` غير سالب؛ لا نضع سقفًا تعليميًا إضافيًا، لذلك تجنب مددًا هائلة. أدوات العميل لها read timeout قدره 30 ثانية. `QUIT` أمر محلي في `NioClient` يغلق الاتصال.
@@ -86,7 +87,7 @@ python3 scripts/verify_session04.py
 
 الوضع الكامل يشغل `NioLoadTest 50 60` و`LatencyProbe 200` مع `SLOW 3000` و`SLOW 10000`؛ يستغرق نحو دقيقتين أو أكثر حسب الجهاز. الوضع السريع يستخدم hold ثانية واحدة وSLOW أقصر. لا يحل الوضع السريع محل تجربة المحاضرة الكاملة.
 
-التحقق يشغل السيرفر على منفذ اختبار مؤقت، ويفحص protocol validation، streaming، UTF-8، حدود السطر، FIN/RST، 50 اتصالًا خاملًا، إغلاقها، interactive client، backpressure حقيقي لأكثر من 8 MiB من الردود، وتجمد الحلقة والتعافي. يستخدم `jcmd Thread.print` من JDK لإثبات أن `main` ينتظر داخل Selector ولا يوجد worker pool. العمليات والاتصالات تُغلق في `finally`، وفشل assertion يرجع exit code غير صفري. لا يعيد كتابة نتائج الجلسات السابقة.
+التحقق يشغل السيرفر على منفذ اختبار مؤقت، ويفحص protocol validation، streaming، UTF-8، حدود السطر، FIN/RST، 50 اتصالًا خاملًا، إغلاقها، interactive client، backpressure حقيقي لأكثر من 8 MiB من الردود، وتجمد الحلقة والتعافي. يستخدم `jcmd Thread.print` من JDK لإثبات أن `main` ينتظر داخل Selector ودون workers قبل أول طلب async؛ فحص التحدي يثبت بقاء `main` داخل Selector أثناء انتظار worker. العمليات والاتصالات تُغلق في `finally`، وفشل assertion يرجع exit code غير صفري. لا يعيد كتابة نتائج الجلسات السابقة.
 
 انظر [RESULTS.md](RESULTS.md) للقياسات الفعلية وحدودها. نتائج latency ليست ضمانًا للأداء، وعلامة `FROZEN` في probe مجرد مؤشر تعليمي عند 500ms.
 
@@ -97,8 +98,10 @@ python3 scripts/verify_session04.py
 - أضفنا port/host اختياريين للعزل في الاختبارات، TCP_NODELAY، read/connect timeouts في الأدوات، validation للردود وexit failure في load test.
 - في load test نستخدم start latch، ثم hold مشترك بعد وصول نتائج الجميع؛ هذا يضمن بقاء كل الاتصالات الناجحة مفتوحة طوال المدة، ويمنع double-counting الموجود في مسار الاستثناء بكود الشرائح.
 - أضفنا logs لبداية ونهاية SLOW لتزامن الاختبارات مع دخول handler فعليًا، وقياسات أدق بالميلي ثانية.
-- لم ننقل `Thread.sleep()` خارج الحلقة ولم ننفذ أي lecture challenge.
+- أبقينا `SLOW` حاجبًا للمقارنة، وأضفنا `SLOW_ASYNC` في commit التحدي المستقل.
 
-## الاستعداد للتحدي القادم
+## تحدي SLOW_ASYNC
 
-الـbaseline موجود في commit مستقل على `feat/session04-java-nio`. التحدي القادم يُنفذ على **نفس الفرع** في commit جديد بعد استلام متطلباته. الموضع الأساسي المتوقع هو `lab01-nio-server/src/main/java/NioKvServer.java`، مع تمديد `scripts/verify_session04.py` وتحديث وثائق التجربة. إلغاء blocking مستقبلًا يتطلب فصل العمل البطيء عن Event Loop ثم تسليم نتيجته إليها بأمان؛ هذا وصف للفكرة وليس تنفيذًا مسبقًا للتحدي.
+التحدي مطبق على نفس الفرع `feat/session04-java-nio` بعد baseline `95cecd7`، دون تغيير ردود `SET` و`GET` و`SLOW`. التفاصيل والتجربة اليدوية في [CHALLENGE.md](CHALLENGE.md)، والقياسات في [CHALLENGE_RESULTS.md](CHALLENGE_RESULTS.md).
+
+التحقق السريع والكامل يشملان أيضًا `SLOW_ASYNC 3000` مع probe وGET مستقل، و`SLOW_ASYNC 5000` مع 50 عميلًا يجب أن يجيبوا خلال أقل من ثانية، وترتيب الطلبات وUTF-8 وإغلاق العميل أثناء الانتظار.

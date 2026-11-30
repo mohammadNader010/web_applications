@@ -1,6 +1,6 @@
 # Lab 02 — Freeze the Event Loop
 
-الهدف: طلب `SLOW` من عميل يؤخر GET لعميل آخر، رغم أن الشبكة non-blocking. نعيد استخدام `NioKvServer` من Lab 01 دون نسخة ثانية ودون workers.
+الهدف: طلب `SLOW` من عميل يؤخر GET لعميل آخر، رغم أن الشبكة non-blocking. نعيد استخدام `NioKvServer` من Lab 01 دون نسخة ثانية؛ `SLOW` يبقى على main، وworkers مخصصة لأمر التحدي `SLOW_ASYNC`.
 
 ## التجربة اليدوية حسب المحاضرة
 
@@ -43,7 +43,7 @@ java -cp session04-java-nio/lab01-nio-server/build NioLoadTest 50 1
 
 لا يوجد handler موازٍ ينقذ GET؛ التعافي يحصل عند انتهاء sleep وعودة الحلقة إلى dispatch. الخريطة لا تحتاج concurrent collection لأن جميع الأوامر متسلسلة.
 
-الحل المفاهيمي لاحقًا هو تنفيذ العمل البطيء خارج الحلقة، ثم إعادة completion إليها مع queue/wakeup وإدارة ترتيب الردود وحياة الاتصال. **لم يُنفذ هذا هنا**؛ إبقاء التجمد جزء من baseline المطلوب.
+أُضيف الحل في أمر `SLOW_ASYNC` باستخدام workers وcompletion queue و`selector.wakeup()`؛ `SLOW` يبقى كما هو لإظهار الفرق. أعد التجربة باستخدام `SLOW_ASYNC 3000`، ثم `SLOW_ASYNC 5000` مع load بـ50 عميلًا. انظر [تفاصيل التحدي](../CHALLENGE.md).
 
 ## إعادة التجربة آليًا
 

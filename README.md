@@ -174,4 +174,4 @@ python3 scripts/verify_session04.py
 python3 scripts/verify_session04.py --quick
 ```
 
-استخدم JDK 21. البناء القديم `scripts/build.sh` بقي كما هو؛ نتائج واختبارات الجلسات السابقة محفوظة. هذا baseline للابين فقط، والتحدي القادم له commit منفصل على `feat/session04-java-nio`.
+استخدم JDK 21. البناء القديم `scripts/build.sh` بقي كما هو؛ نتائج واختبارات الجلسات السابقة محفوظة. تحدي [SLOW_ASYNC](session04-java-nio/CHALLENGE.md) مطبق في commit مستقل بعد baseline على `feat/session04-java-nio`.

@@ -6,7 +6,7 @@
 
 | الملف | المسؤولية |
 | --- | --- |
-| `NioKvServer.java` | accept/read/write handlers، line parsing، SET/GET/SLOW، cleanup |
+| `NioKvServer.java` | accept/read/write handlers، line parsing، SET/GET/SLOW/SLOW_ASYNC، cleanup |
 | `NioClient.java` | blocking interactive client، UTF-8، RTT لكل طلب، QUIT |
 | `NioLoadTest.java` | virtual thread لكل عميل تجريبي، SET ثم GET مع validation، ثم hold مشترك |
 
@@ -86,3 +86,7 @@ python3 scripts/verify_session04.py --quick
 ```
 
 يفحص كذلك ردودًا كبيرة مع client لا يقرأ مؤقتًا لإجبار partial writes، ثم يتحقق أن جميع الردود محفوظة وأن عميلًا آخر ما زال يُخدم. يفك UTF-8 بعد LF فقط، ويغلق اتصال السطر الزائد بعد ERROR. EOF دون LF يسقط الجزء غير المكتمل.
+
+## تحدي الجلسة
+
+`SLOW_ASYNC 3000` يرد بـ`OK Slept 3000 ms (async)` بعد الانتظار على worker، بينما يواصل `main` خدمة بقية العملاء. تفاصيل التنفيذ والتجربة في [CHALLENGE.md](../CHALLENGE.md).

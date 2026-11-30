@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real TCP checks. Default: lecture load (50/60s), probe (200), SLOW 3000/10000.
---quick uses a 1s hold and shorter sleeps; it is not the full lecture experiment.
+--quick shortens baseline hold/sleeps; async checks always use 3000/5000ms.
 Does not modify reports; redirect output to retain measurements. Requires built labs.
 """
 import argparse
@@ -258,6 +258,98 @@ def experiments(port, proc, logs, quick):
         probe.stdout.close()
 
 
+def async_challenge(port, proc, logs):
+    with Client(port) as c:
+        for command in ('SLOW_ASYNC', 'SLOW_ASYNC abc', 'SLOW_ASYNC 1.5',
+                        'SLOW_ASYNC 9223372036854775808'):
+            assert c.request(command) == 'ERROR Format: SLOW_ASYNC ms', command
+        assert c.request('SLOW_ASYNC -1') == 'ERROR SLOW_ASYNC duration must be non-negative'
+        assert c.request('SLOW_ASYNC 0') == 'OK Slept 0 ms (async)'
+        # One TCP batch must retain response order and buffered commands after sleep.
+        c.send('SET ordered=before\nSLOW_ASYNC 100\nGET ordered\n'
+               'SLOW_ASYNC 0\nSET ordered=after\nGET ordered')
+        assert [c.read() for _ in range(6)] == [
+            'OK Stored', 'OK Slept 100 ms (async)', 'OK before',
+            'OK Slept 0 ms (async)', 'OK Stored', 'OK after']
+        # A partial UTF-8 line following async must survive the pause/compact cycle.
+        data = 'SLOW_ASYNC 100\nSET اسم=قيمة🙂\n'.encode()
+        c.socket.sendall(data[:-3])
+        assert c.read() == 'OK Slept 100 ms (async)'
+        c.socket.sendall(data[-3:])
+        assert c.read() == 'OK Stored'
+        assert c.request('GET اسم') == 'OK قيمة🙂'
+    record('PASS: SLOW_ASYNC validation, zero duration, ordered pipelines and fragmented UTF-8')
+
+    cp = os.pathsep.join((str(LAB1), str(LAB2)))
+    probe = subprocess.Popen(['java', '-cp', cp, 'LatencyProbe', '20', 'localhost', str(port)],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        with Client(port) as slow, Client(port) as observer:
+            marker = logs().count('SLOW_ASYNC begin 3000 ms')
+            start = time.perf_counter()
+            slow.send('SLOW_ASYNC 3000')
+            wait_for(lambda: logs().count('SLOW_ASYNC begin 3000 ms') > marker, proc=proc)
+            elapsed = []
+            for _ in range(10):
+                before = time.perf_counter()
+                assert observer.request('GET name') == 'OK Ali'
+                elapsed.append((time.perf_counter() - before) * 1000)
+                time.sleep(0.05)
+            assert max(elapsed) < 500, elapsed
+            dump = subprocess.check_output([shutil.which('jcmd'), str(proc.pid), 'Thread.print'],
+                                           text=True, timeout=15)
+            main = dump.split('"main"', 1)[1].split('\n\n', 1)[0]
+            assert 'Selector' in main and 'Thread.sleep' not in main, main
+            assert re.search(r'^"pool-.*', dump, re.M), dump
+            assert slow.read() == 'OK Slept 3000 ms (async)'
+            duration = (time.perf_counter() - start) * 1000
+            assert duration >= 2900, duration
+            record(f'MEASURE: SLOW_ASYNC 3000 response={duration:.3f}ms; '
+                   f'max unrelated GET={max(elapsed):.3f}ms; main waits in Selector')
+        output, _ = probe.communicate(timeout=15)
+        assert probe.returncode == 0, output
+        assert output.count('[PROBE]') == 20, output
+        assert 'FROZEN' not in output, output
+        record(output.strip())
+    finally:
+        if probe.poll() is None:
+            probe.terminate()
+            probe.wait(timeout=5)
+        probe.stdout.close()
+
+    with Client(port) as slow:
+        marker = logs().count('SLOW_ASYNC begin 5000 ms')
+        slow.send('SLOW_ASYNC 5000')
+        wait_for(lambda: logs().count('SLOW_ASYNC begin 5000 ms') > marker, proc=proc)
+        output = run_java('NioLoadTest', 50, 1, 'localhost', port)
+        assert 'OK: 50 | FAILED: 0' in output
+        answered = float(re.search(r'50 clients answered in ([0-9.]+) ms', output).group(1))
+        assert answered < 1000, output
+        assert slow.read() == 'OK Slept 5000 ms (async)'
+    record('PASS: SLOW_ASYNC 5000 with 50 clients answering in under one second')
+
+    # Overlapping workers and a peer reset must not corrupt replies or stop main.
+    with contextlib.ExitStack() as stack:
+        clients = [stack.enter_context(Client(port)) for _ in range(4)]
+        start = time.perf_counter()
+        for c in clients:
+            c.send('SLOW_ASYNC 300')
+        for c in clients:
+            assert c.read() == 'OK Slept 300 ms (async)'
+        assert time.perf_counter() - start < 1.0
+    marker = logs().count('SLOW_ASYNC begin 100 ms')
+    with connect(port) as reset:
+        reset.sendall(b'SLOW_ASYNC 100\n')
+        wait_for(lambda: logs().count('SLOW_ASYNC begin 100 ms') > marker, proc=proc)
+        reset.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+    wait_for(lambda: 'Async client error:' in logs(), proc=proc)
+    with Client(port) as c:
+        assert c.request('GET name') == 'OK Ali'
+        assert c.request('SLOW_ASYNC 0') == 'OK Slept 0 ms (async)'
+    assert proc.poll() is None
+    record('PASS: concurrent async workers, disconnected client and subsequent server recovery')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--quick', action='store_true')
@@ -269,6 +361,7 @@ def main():
         protocol(port, proc, logs)
         backpressure(port, logs)
         experiments(port, proc, logs, args.quick)
+        async_challenge(port, proc, logs)
         assert proc.poll() is None
     record('PASS: all Session 04 checks')
 

@@ -18,7 +18,7 @@ public class NioClient {
             var out = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
             var console = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
             System.out.println("--> Connected to " + host + ":" + port + " from local port " + socket.getLocalPort());
-            System.out.println("--> Commands: SET key=value | GET key | SLOW ms | QUIT");
+            System.out.println("--> Commands: SET key=value | GET key | SLOW ms | SLOW_ASYNC ms | QUIT");
             while (true) {
                 System.out.print("> ");
                 System.out.flush();
