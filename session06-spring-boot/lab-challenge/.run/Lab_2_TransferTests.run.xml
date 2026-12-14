@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Lab - 2 Transfer Tests" type="JUnit" factoryName="JUnit">
+    <module name="lab-challenge" />
+    <option name="MAIN_CLASS_NAME" value="edu.network.bank.TransferIntegrationTest" />
+    <option name="TEST_OBJECT" value="class" />
+    <method v="2"><option name="Make" enabled="true" /></method>
+  </configuration>
+</component>

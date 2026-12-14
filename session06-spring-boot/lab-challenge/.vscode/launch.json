@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "Lab - 1 BankServer",
+      "request": "launch",
+      "mainClass": "edu.network.bank.BankServerApplication",
+      "projectName": "lab-challenge",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}
