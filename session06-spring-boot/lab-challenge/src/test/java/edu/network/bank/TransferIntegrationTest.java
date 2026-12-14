@@ -31,10 +31,13 @@ class TransferIntegrationTest {
     @Autowired PlatformTransactionManager transactionManager;
 
     @BeforeEach
-    void seed() {
+    void seed(org.junit.jupiter.api.TestInfo test) {
         jdbc.update("delete from bank_account");
+        long destinationBalance = test.getTestMethod().orElseThrow().getName()
+                .equals("overflowingDepositRollsBackWithdrawal") ? Long.MAX_VALUE : 1000;
         jdbc.update("insert into bank_account(id, owner, balance, version) values "
-                + "('ACC-01','ahmad',1000,0),('ACC-02','sara',1000,0),('ACC-03','ali',1000,0)");
+                + "('ACC-01','ahmad',1000,0),('ACC-02','sara',?,0),('ACC-03','ali',1000,0)",
+                destinationBalance);
     }
 
     ResponseEntity<Map> post(String json) {
@@ -80,7 +83,7 @@ class TransferIntegrationTest {
     }
 
     @Test
-    void missingDestinationRollsBackAlreadyWithdrawnSource() {
+    void missingAccountDoesNotChangeBalances() {
         problem(post("{\"from\":\"ACC-01\",\"to\":\"missing\",\"amount\":100}"), 404);
         problem(post("{\"from\":\"missing\",\"to\":\"ACC-02\",\"amount\":100}"), 404);
         problem(http.getForEntity("/accounts/missing", Map.class), 404);
@@ -101,7 +104,6 @@ class TransferIntegrationTest {
 
     @Test
     void overflowingDepositRollsBackWithdrawal() {
-        jdbc.update("update bank_account set balance=? where id='ACC-02'", Long.MAX_VALUE);
         problem(post("{\"from\":\"ACC-01\",\"to\":\"ACC-02\",\"amount\":1}"), 400);
         assertThat(balance("ACC-01")).isEqualTo(1000);
         assertThat(balance("ACC-02")).isEqualTo(Long.MAX_VALUE);
