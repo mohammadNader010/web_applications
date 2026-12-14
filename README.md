@@ -14,6 +14,8 @@ Each lab includes runnable Java programs, client tools, and real TCP integration
 
 The Session 02 STATS challenge and Session 03 capacity-50 challenge are implemented. Session 04 currently contains the two baseline labs; its lecture challenge is pending.
 
+Spring Boot coursework is in [Session 06](session06-spring-boot/README.md) (Java 21 + Maven), including layers, JPA, and a bank transfer challenge.
+
 ## Project structure
 
 ```text
@@ -41,7 +43,7 @@ Each lab keeps Java sources in `src/main/java/` and compiled classes in its own 
 - **Python 3** for integration tests.
 - **Bash** for the build scripts.
 
-No third-party Java dependencies, Maven, or Gradle are required. Use JDK 21 to reproduce the recorded virtual-thread pinning experiment; behavior differs across JVM releases.
+The TCP labs require no third-party Java dependencies, Maven, or Gradle. Session 06 requires Maven and downloads Spring Boot dependencies. Use JDK 21 to reproduce the recorded virtual-thread pinning experiment; behavior differs across JVM releases.
 
 Run the following commands from the repository root. Servers default to TCP port **6000**, so run one server at a time or choose a different port.
 
