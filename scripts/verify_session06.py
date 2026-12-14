@@ -108,10 +108,13 @@ def main():
             response = request(base, "/transfers", "POST",
                                {"from": "ACC-01", "to": "ACC-02", "amount": 100}, expected=201)
             assert response["fromBalance"] == 900 and response["toBalance"] == 1100
-        with server("lab-challenge", directory, "/accounts") as base:
+        with server("lab-challenge", directory, "/accounts", "--spring.profiles.active=bonus") as base:
             assert request(base, "/accounts/ACC-01")["balance"] == 900
             assert request(base, "/accounts/ACC-02")["balance"] == 1100
-        print("PASS Challenge: packaged server, manual SQL setup, HTTP transfer and persistence after restart")
+            response = request(base, "/transfers", "POST",
+                               {"from": "ACC-02", "to": "ACC-01", "amount": 100}, expected=201)
+            assert response["fromBalance"] == 1000 and response["toBalance"] == 1000
+        print("PASS Challenge: packaged server, SQL setup, persistence after restart and bonus profile")
 
 
 if __name__ == "__main__":

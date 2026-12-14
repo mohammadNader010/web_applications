@@ -16,7 +16,7 @@ The lecture sources are imported from `Network_Applications`. The supplied Lab 0
 - [Challenge](lab-challenge/README.md): transactional money transfers.
 - [Lecture](docs/Session06-Spring-Boot-in-Depth.pdf).
 
-The supplied challenge archive references `Lab - TransferCheck.pdf` and a `TransferCheck` main class, but neither file is included in the archive. The TODO comments and API contract in its README are the available requirements.
+The task [TransferCheck PDF](docs/Lab%20-%20TransferCheck.pdf) was supplied separately and is now included. The instructor TransferCheck Java client remains absent from the archives. The solution covers the PDF requirements, its optional ordered-locking bonus, and a test-only rollback comparison.
 
 ## Verify the solution
 
@@ -26,4 +26,6 @@ mvn clean package
 python3 scripts/verify_session06.py
 ```
 
-[Recorded verification](RESULTS.md) includes the challenge's seven integration tests, 100 concurrent requests, file persistence, and both lecture applications. Use Java 21 (set `JAVA_HOME` if another JDK is the system default).
+[Recorded verification](RESULTS.md) includes the original challenge's seven integration tests, 100 concurrent requests, file persistence, and both lecture applications. Use Java 21 (set `JAVA_HOME` if another JDK is the system default).
+
+[TransferCheck verification](TRANSFERCHECK_RESULTS.md) records the updated PDF checks and bonus profile.

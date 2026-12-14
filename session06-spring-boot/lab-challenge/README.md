@@ -35,7 +35,7 @@ Expected first response: HTTP 201 with
 
 ## Solution
 
-`TransferRequest` validates nonblank account IDs and a positive amount. The controller returns 201. One service `@Transactional` boundary encloses both account updates, using Hibernate dirty checking. A missing destination after withdrawal, insufficient funds, or a version conflict rolls back the entire operation. `Account` and its supplied `@Version`, `withdraw` and `deposit` methods stay unchanged.
+`TransferRequest` validates nonblank account IDs and a positive amount. The controller returns 201. One service `@Transactional` boundary encloses both account updates, using Hibernate dirty checking. Both accounts are loaded before withdrawal, as required by the task PDF. Missing accounts leave balances unchanged; insufficient funds, overflow after withdrawal, or a version conflict rolls back the entire operation. `Account` and its supplied `@Version`, `withdraw` and `deposit` methods stay unchanged.
 
 Concurrent stale updates return 409; clients may read current balances and retry. There is no automatic retry. Same-account transfers and destination balance overflow are rejected with 400. Amounts are integral units.
 
@@ -56,8 +56,30 @@ mvn test
 python3 scripts/verify_session06.py
 ```
 
-The seven integration tests start a real HTTP server with an isolated in-memory H2 database and seed their own accounts. They verify successful transfers, invalid input, rollback, insufficient funds, overflow, 100 concurrent HTTP requests, and a deterministic optimistic-lock conflict. Concurrent results must match the number of successful responses exactly and preserve total funds. No manual server is required; in IntelliJ run `Lab - 2 Transfer Tests`.
+The API integration tests start a real HTTP server with an isolated in-memory H2 database and seed their own accounts. They verify successful transfers, invalid input, rollback, insufficient funds, overflow, 100 concurrent HTTP requests, and a deterministic optimistic-lock conflict. Concurrent results must match the number of successful responses exactly and preserve total funds. No manual server is required; in IntelliJ run `Lab - 2 Transfer Tests`.
 
 The packaged-server smoke test uses temporary file databases and checks persistence across restarts, plus both lecture labs. It cleans up its own processes and data.
 
-The supplied archive references `Lab - TransferCheck.pdf` and `edu.network.bank.client.TransferCheck`, but neither is included. These tests implement the available README/TODO contract; they are not the missing instructor grading tool and do not claim its 10-point score.
+The task PDF is now included at [Lab - TransferCheck.pdf](../docs/Lab%20-%20TransferCheck.pdf). The instructor's `edu.network.bank.client.TransferCheck` class is still absent from both supplied archives. The local tests verify the PDF requirements; they do not claim the original grader's 10-point score.
+
+## Optional bonus — ordered pessimistic locks
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=bonus
+# Packaged alternative:
+java -jar target/lab-challenge-1.0.jar --spring.profiles.active=bonus
+```
+
+The default mode keeps `@Version` optimistic locking so concurrent conflicts can be observed as 409. The `bonus` profile sets `bank.transfer.pessimistic-locking=true`. A repository query with `@Lock(PESSIMISTIC_WRITE)` locks each row; the service always obtains the smaller account ID first, then the larger, regardless of transfer direction. Competing transfers wait for these database locks until commit/rollback. This consistent order prevents the A→B / B→A circular wait.
+
+The bonus tests launch 30 simultaneous requests between the same two accounts, then separately 30 requests split between both directions. Every response must be 201, final balances must match the transfers exactly, and all balances must remain nonnegative. Lock timeouts or insufficient funds can still cause 409 in other workloads; this is not a guarantee that every request under arbitrary load succeeds.
+
+## Rollback comparison from the PDF
+
+```bash
+mvn -Dtest=RollbackDemonstrationTest test
+```
+
+A test-only bean demonstrates the PDF's deposit-then-failed-withdrawal case with and without an outer `@Transactional` boundary. Both use identical operations through the same helper. Without the boundary, the repository saves the deposit in its own transaction before withdrawal fails: destination 2001, source 1000. With the boundary, even a flushed deposit is rolled back: destination 1000, source 1000. The deliberately unsafe code is confined to an isolated test database and is never exposed as an application endpoint.
+
+The complete suite has 11 cases: seven base checks, two bonus concurrency checks, and two rollback comparison cases. Accounts are inserted only as test setup, and no test updates balances with SQL while requests run. `Account`, its `withdraw`/`deposit`, and `AccountController` remain unchanged. No exception is swallowed to keep a failed transfer running.
