@@ -17,3 +17,13 @@ The lecture sources are imported from `Network_Applications`. The supplied Lab 0
 - [Lecture](docs/Session06-Spring-Boot-in-Depth.pdf).
 
 The supplied challenge archive references `Lab - TransferCheck.pdf` and a `TransferCheck` main class, but neither file is included in the archive. The TODO comments and API contract in its README are the available requirements.
+
+## Verify the solution
+
+```bash
+mvn clean package
+# From the repository root:
+python3 scripts/verify_session06.py
+```
+
+[Recorded verification](RESULTS.md) includes the challenge's seven integration tests, 100 concurrent requests, file persistence, and both lecture applications. Use Java 21 (set `JAVA_HOME` if another JDK is the system default).
